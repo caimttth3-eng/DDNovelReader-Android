@@ -30,13 +30,16 @@ public class SystemSpeechPlugin: NSObject, FlutterPlugin, AVSpeechSynthesizerDel
       result(AVSpeechSynthesisVoice.currentLanguageCode())
 
     case "voices":
-      let voices = AVSpeechSynthesisVoice.speechVoices().map { voice -> [String: String] in
+      let voices = AVSpeechSynthesisVoice.speechVoices().map { voice -> [String: Any] in
         [
           "id": voice.identifier,
           "name": voice.name,
           "lang": voice.language,
           "quality": qualityName(voice.quality),
           "gender": genderName(voice.gender),
+          // Siri 品牌音色（含系统下载的神经网络版本）单独标记，
+          // 面板据此在「仅显示增强音质」时也保留它们。
+          "isSiri": isSiriVoice(voice),
         ]
       }
       result(voices)
@@ -49,12 +52,22 @@ public class SystemSpeechPlugin: NSObject, FlutterPlugin, AVSpeechSynthesizerDel
         return
       }
       let rate = (args["rate"] as? NSNumber)?.doubleValue ?? 1.0
+      var selectedVoice: AVSpeechSynthesisVoice?
+      if let voiceId = args["voice"] as? String {
+        guard let selected = resolveVoice(identifier: voiceId) else {
+          // 明确选择的音色在本机不可用（未下载/仅在系统设置中可见）：
+          // 如实报错，不静默换成别的音色。
+          stopInternal()
+          result(FlutterError(code: "voice_unavailable",
+                              message: "Voice not available: \(voiceId)", details: voiceId))
+          return
+        }
+        selectedVoice = selected
+      }
       stopInternal()
       requestId = id
       let utterance = AVSpeechUtterance(string: text)
-      if let voiceId = args["voice"] as? String,
-         let selected = AVSpeechSynthesisVoice(identifier: voiceId) {
-        // 用户在音源面板里明确选择的系统音色（可能是"优化音质"音色）。
+      if let selected = selectedVoice {
         utterance.voice = selected
       } else {
         // 未指定时：中文书优先中文音色（设备语言是英文时也能正确朗读），否则跟随系统。
@@ -94,6 +107,31 @@ public class SystemSpeechPlugin: NSObject, FlutterPlugin, AVSpeechSynthesizerDel
     if synthesizer.isSpeaking || synthesizer.isPaused {
       synthesizer.stopSpeaking(at: .immediate)
     }
+  }
+
+  /// Siri 品牌音色：identifier / 显示名带 siri（含系统下载的神经网络音色）。
+  private func isSiriVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
+    let id = voice.identifier.lowercased()
+    if id.contains("siri") { return true }
+    return voice.name.lowercased().contains("siri")
+  }
+
+  /// 多级解析用户选中的音色 identifier：精确 → 补/去 bundle 前缀 → 枚举精确匹配 → 末段匹配。
+  private func resolveVoice(identifier: String) -> AVSpeechSynthesisVoice? {
+    if let v = AVSpeechSynthesisVoice(identifier: identifier) { return v }
+    let prefix = "com.apple.ttsbundle."
+    if identifier.hasPrefix(prefix) {
+      if let v = AVSpeechSynthesisVoice(identifier: String(identifier.dropFirst(prefix.count))) {
+        return v
+      }
+    } else if let v = AVSpeechSynthesisVoice(identifier: prefix + identifier) {
+      return v
+    }
+    let all = AVSpeechSynthesisVoice.speechVoices()
+    if let v = all.first(where: { $0.identifier == identifier }) { return v }
+    if let v = all.first(where: { $0.name == identifier }) { return v }
+    let tail = identifier.split(separator: ".").last.map(String.init) ?? identifier
+    return all.first(where: { $0.identifier.hasSuffix(tail) })
   }
 
   private func qualityName(_ quality: AVSpeechSynthesisVoiceQuality) -> String {

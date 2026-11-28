@@ -17,6 +17,17 @@ class Updater {
   static const String _latestUrl =
       'https://api.github.com/repos/$_repo/releases/latest';
   static const String _skipKey = 'skip_update_version';
+  static const String _skipAtKey = 'skip_update_at';
+
+  /// 本会话已弹过的版本号：多处入口（书架/关于页/回前台）同时检查时不再重复弹窗。
+  static final Set<String> _shownTags = <String>{};
+  static bool _checking = false;
+
+  static String _normalizeTag(String tag) {
+    var s = tag.trim();
+    if (s.startsWith('v') || s.startsWith('V')) s = s.substring(1);
+    return s;
+  }
 
   /// 把版本串解析为可比较三元组 (major, minor, patch)。
   /// 兼容三段式（1.2.2 / v1.2.2）与历史格式（取数字前缀）。
@@ -42,6 +53,21 @@ class Updater {
       if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
     }
     return 0;
+  }
+
+  /// 是否需要弹更新提示：最新版本高于当前版本，且没有被同等或更高的版本跳过。
+  static bool shouldNotify({
+    required String latest,
+    required String current,
+    String? skipped,
+  }) {
+    if (compareVersion(latest, current) <= 0) return false;
+    if (skipped != null &&
+        skipped.trim().isNotEmpty &&
+        compareVersion(skipped, latest) >= 0) {
+      return false;
+    }
+    return true;
   }
 
   /// 拉取 GitHub 最新 Release，返回 {tag, body, url}；失败返回 null。
@@ -70,14 +96,23 @@ class Updater {
 
   /// 启动后台检查：有新版本且未被跳过 → 弹窗；网络失败/已最新静默。
   static Future<void> checkAuto(BuildContext context) async {
-    final rel = await fetchLatest();
-    if (rel == null || rel['tag'] == null || rel['tag']!.isEmpty) return;
-    if (compareVersion(rel['tag']!, VersionInfo.version) <= 0) return;
-    final prefs = await SharedPreferences.getInstance();
-    final skip = prefs.getString(_skipKey);
-    if (skip != null && parseVersion(skip) == parseVersion(rel['tag']!)) return;
-    if (!context.mounted) return;
-    _showDialog(context, rel);
+    if (_checking) return;
+    _checking = true;
+    try {
+      final rel = await fetchLatest();
+      if (rel == null || rel['tag'] == null || rel['tag']!.isEmpty) return;
+      final tag = rel['tag']!;
+      final prefs = await SharedPreferences.getInstance();
+      final skip = prefs.getString(_skipKey);
+      if (!shouldNotify(latest: tag, current: VersionInfo.version, skipped: skip)) return;
+      final shownKey = _normalizeTag(tag);
+      if (_shownTags.contains(shownKey)) return;
+      _shownTags.add(shownKey);
+      if (!context.mounted) return;
+      await _showDialog(context, rel);
+    } finally {
+      _checking = false;
+    }
   }
 
   /// 手动检查（关于页按钮）：有新版→弹窗；已最新→提示；失败→提示原因。
@@ -155,8 +190,12 @@ class Updater {
         ),
         actions: [
           TextButton(
+            key: const ValueKey('skip-update'),
             onPressed: () async {
+              // 先完成落盘再关窗：立即杀进程/退回桌面也不会丢掉跳过记录。
               await prefs.setString(_skipKey, info['tag']!);
+              await prefs.setString(
+                  _skipAtKey, DateTime.now().toIso8601String());
               if (ctx.mounted) Navigator.of(ctx).pop();
             },
             child: Text(T('skipVersion')),

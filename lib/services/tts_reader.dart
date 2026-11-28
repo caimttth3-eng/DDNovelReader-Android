@@ -26,6 +26,9 @@ class TtsReader {
   static const defaultPrefetchSentences = 8;
   static const minPrefetchSentences = 0;
   static const maxPrefetchSentences = 100;
+  static const defaultOnlineCacheThreads = 3;
+  static const minCacheThreads = 1;
+  static const maxCacheThreads = 8;
   static const systemVoice = SystemTtsClient.voiceId;
   final SystemTtsClient _system = SystemTtsClient();
   Timer? _sysHighlightTimer;
@@ -89,6 +92,7 @@ class TtsReader {
   bool _prefetching = false;
   int _prefetchGeneration = 0;
   int _prefetchSentences = defaultPrefetchSentences;
+  int _onlineCacheThreads = defaultOnlineCacheThreads;
   int _prefetchCompletes = 0; // 连续合成失败计数（用于判定离线）
 
   String _voice = defaultVoice;
@@ -113,6 +117,7 @@ class TtsReader {
   int get currentWordEnd => _lastWordEnd;
   int get currentTtsOffset => usesSystemVoice ? _systemResumeOffset : 0;
   int get prefetchSentences => _prefetchSentences;
+  int get onlineCacheThreads => _onlineCacheThreads;
 
   void _startLoading(int generation) {
     _loadingDelay?.cancel();
@@ -174,9 +179,16 @@ class TtsReader {
     _startPrefetch();
   }
 
-  bool _inMemoryWindow(int sentence) => sentence >= _index && sentence <= _index + _prefetchSentences;
+  /// 在线缓存（边听边预取）的并发合成路数。运行中改立即对本轮预取生效。
+  void setOnlineCacheThreads(int value) {
+    final count = value.clamp(minCacheThreads, maxCacheThreads);
+    if (count == _onlineCacheThreads) return;
+    _onlineCacheThreads = count;
+    _prefetchGeneration++; _prefetching = false; _prefetchIndex = _index;
+    _startPrefetch();
+  }
 
-  void _prunePrefetch() {
+  bool _inMemoryWindow(int sentence) => sentence >= _index && sentence <= _index + _prefetchSentences;  void _prunePrefetch() {
     _prefetchCache.removeWhere((sentence, _) => sentence <= _index || !_inMemoryWindow(sentence));
     _wordCache.removeWhere((sentence, _) => !_inMemoryWindow(sentence));
     _audioFailures.removeWhere((sentence, _) => !_inMemoryWindow(sentence));
@@ -780,8 +792,8 @@ class TtsReader {
   Future<void> _prefetchLoop() async {
     final generation = _contentGeneration;
     final worker = _prefetchGeneration;
-    // 3x 语速下串行合成追不上播放：按语速并发预取（2.5x 以上 4 路）
-    final parallelism = _speechRate >= 2.5 ? 4 : 3;
+    // 预取并发路数由「在线缓存线程数」设置决定（默认 3）。
+    final parallelism = _onlineCacheThreads.clamp(minCacheThreads, maxCacheThreads);
     try {
       while (!_disposed && !usesSystemVoice && _networkAvailable && _onlineNetworkFailure == null && _state == TtsState.playing && generation == _contentGeneration && worker == _prefetchGeneration) {
         final maxPrefetch = _index + _prefetchSentences;

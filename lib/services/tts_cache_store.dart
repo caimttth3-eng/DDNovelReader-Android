@@ -19,6 +19,67 @@ typedef CacheProgress = ({
   int? fromOffset,
 });
 
+/// 一组「语音 + 语速」的缓存明细（目录契约 `<key>/<voice>/<pct>/`）
+class CacheVoiceGroup {
+  final String voice;
+  final int pct;
+  final int files;
+  final int bytes;
+
+  /// progress.json 记录的已缓存句数（无进度时退化为文件数）
+  final int sentences;
+
+  const CacheVoiceGroup({
+    required this.voice,
+    required this.pct,
+    required this.files,
+    required this.bytes,
+    required this.sentences,
+  });
+
+  /// 语速倍率：pct 0 → 1.00x，50 → 1.50x
+  double get rate => 1 + pct / 100.0;
+  String get rateLabel => '${rate.toStringAsFixed(2)}x';
+}
+
+/// 一本书（contentKey 目录）的缓存汇总，供书架「缓存管理」列出书名
+class CacheBookInfo {
+  /// contentKey（一级目录名）
+  final String key;
+
+  /// progress.json 里记录的书名，缺失时为空串
+  final String title;
+  final int bytes;
+  final int files;
+
+  /// 该目录下所有「语音 + 语速」分组，按占用降序
+  final List<CacheVoiceGroup> groups;
+
+  const CacheBookInfo({
+    required this.key,
+    required this.title,
+    required this.bytes,
+    required this.files,
+    required this.groups,
+  });
+
+  int get sentences => groups.fold(0, (sum, g) => sum + g.sentences);
+
+  /// 占用最大的一组（用于单行副标题）
+  CacheVoiceGroup? get primary =>
+      groups.isEmpty ? null : (groups.toList()..sort((a, b) => b.bytes.compareTo(a.bytes))).first;
+}
+
+/// 扫描期的可变累加器（内部用）
+class _GroupAcc {
+  final String voice;
+  final int pct;
+  int files = 0;
+  int bytes = 0;
+  int sentences = 0;
+  _GroupAcc(this.voice, this.pct);
+}
+
 /// 全书语音缓存：磁盘持久化的 Edge TTS 合成音频缓存。
 ///
 /// 目录契约与 PC 端完全一致（novelreader/tts_engine.py WholeBookCacher）：
@@ -475,6 +536,77 @@ class TtsCacheStore {
         if (total > 0) result.add((bookId, total));
       }
       result.sort((a, b) => b.$2.compareTo(a.$2));
+    } catch (_) {}
+    return result;
+  }
+
+  /// 每本书的缓存明细：书名（progress.json 记录）+ 合计占用 + 各「语音/语速」分组。
+  /// 供书架「缓存管理」列出书名并展示明细，按占用降序。
+  static Future<List<CacheBookInfo>> listBookInfos() async {
+    final result = <CacheBookInfo>[];
+    try {
+      final root = await rootDir();
+      if (!await root.exists()) return result;
+      final sep = Platform.pathSeparator;
+      await for (final e in root.list(followLinks: false)) {
+        if (e is! Directory) continue;
+        final key = e.path.split(sep).last;
+        if (key.startsWith('.')) continue;
+        final groups = <String, _GroupAcc>{};
+        String title = '';
+        var totalBytes = 0;
+        var totalFiles = 0;
+        await for (final f in e.list(recursive: true, followLinks: false)) {
+          if (f is! File) continue;
+          final name = f.path.split(sep).last;
+          if (name.endsWith('.tmp')) continue;
+          // 相对 key 目录的路径段：<voice>/<pct>[/text-xx]/<file>
+          final rel = f.path.substring(e.path.length + 1).split(sep);
+          if (name == _progressFile) {
+            if (rel.length < 2) continue;
+            try {
+              final data = jsonDecode(await f.readAsString()) as Map;
+              final t = data['title'];
+              if (t is String && t.trim().isNotEmpty) title = t.trim();
+              final acc = groups.putIfAbsent(rel[0] + sep + rel[1],
+                () => _GroupAcc(rel[0], int.tryParse(rel[1]) ?? 0));
+              final total = (data['total'] as num?)?.toInt() ?? 0;
+              final done = (data['done'] as num?)?.toInt() ?? 0;
+              // done 是任务内已完成数；无任务时由 mp3 计数兜底
+              if (done > acc.sentences) acc.sentences = done;
+              if (done == 0 && total > 0 && total > acc.sentences) acc.sentences = 0;
+            } catch (_) {}
+            continue;
+          }
+          if (!name.endsWith('.mp3') || rel.length < 2) continue;
+          final len = await f.length();
+          totalBytes += len;
+          totalFiles++;
+          final acc = groups.putIfAbsent(rel[0] + sep + rel[1],
+            () => _GroupAcc(rel[0], int.tryParse(rel[1]) ?? 0));
+          acc.files++;
+          acc.bytes += len;
+        }
+        if (totalFiles == 0) continue;
+        final detail = groups.values
+            .map((g) => CacheVoiceGroup(
+                  voice: g.voice,
+                  pct: g.pct,
+                  files: g.files,
+                  bytes: g.bytes,
+                  sentences: g.sentences > 0 ? g.sentences : g.files,
+                ))
+            .toList()
+          ..sort((a, b) => b.bytes.compareTo(a.bytes));
+        result.add(CacheBookInfo(
+          key: key,
+          title: title,
+          bytes: totalBytes,
+          files: totalFiles,
+          groups: detail,
+        ));
+      }
+      result.sort((a, b) => b.bytes.compareTo(a.bytes));
     } catch (_) {}
     return result;
   }

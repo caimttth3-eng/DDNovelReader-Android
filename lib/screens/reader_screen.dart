@@ -709,6 +709,7 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
         _settings.speechRate, maxSpeechRateFor(_settings.voice));
     _tts.setSpeechRate(_settings.speechRate);
     _tts.setPrefetchSentences(_settings.prefetchSentences);
+    _tts.setOnlineCacheThreads(_settings.onlineCacheThreads);
     _applyRotationPreference();
     final restoreFallback = _settings.systemFallbackActive;
     _tts.setVoice(_settings.voice.isEmpty ? TtsReader.defaultVoice : _settings.voice);
@@ -3854,7 +3855,7 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
       if (systemVoices.isNotEmpty) _systemVoiceAvailable = true;
     });
     _systemVoiceNames = {for (final v in systemVoices) v.id: v.name};
-    var enhancedOnly = true;
+    var enhancedOnly = false;
     final selected = await showModalBottomSheet<String>(context: context,
       builder: (ctx) => StatefulBuilder(builder: (sheet, update) {
         final voices = sortedEdgeVoices();
@@ -3901,11 +3902,12 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
           value: enhancedOnly, onChanged: (v) { enhancedOnly = v; update(() {}); }));
         for (final family in _voiceFamilyOrder) {
           final group = systemVoices.where((v) => _voiceFamily(v.lang) == family &&
-              (!enhancedOnly || v.quality != 'default')).toList()
+              (!enhancedOnly || v.isEnhanced || v.isSiri)).toList()
             ..sort((a, b) {
-              final qa = a.quality == 'default' ? 1 : 0;
-              final qb = b.quality == 'default' ? 1 : 0;
-              if (qa != qb) return qa - qb;
+              // Siri 音色最前，其次增强/优质，最后默认音质；同档按名称
+              final ra = a.isSiri ? 0 : (a.isEnhanced ? 1 : 2);
+              final rb = b.isSiri ? 0 : (b.isEnhanced ? 1 : 2);
+              if (ra != rb) return ra - rb;
               return a.name.compareTo(b.name);
             });
           if (group.isEmpty) continue;
@@ -3915,7 +3917,9 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
             items.add(ListTile(dense: true,
               leading: Icon(id == active ? Icons.radio_button_checked : Icons.radio_button_off,
                 color: const Color(0xFF6498B5)),
-              title: Text(v.name),
+              title: Text(v.isSiri && !v.name.toLowerCase().contains('siri')
+                ? '${v.name} · Siri'
+                : v.name),
               subtitle: Text(_qualityLabel(v.quality)),
               onTap: () => Navigator.pop(ctx, id)));
           }
@@ -3934,6 +3938,19 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
         desired.speechRate, maxSpeechRateFor(selected));
     final applied = await _applySpeechConfiguration(desired, updateVoice: true, resumeAfter: _inReadingMode);
     if (applied && mounted && _ttsError != null) setState(() { _ttsError = null; _ttsErrorSeen = null; });
+  }
+
+  /// 线程数设置旁边的感叹号：点开显示该项的取值建议。
+  void _showCacheThreadTip(BuildContext context, String text) {
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        content: Text(text, style: const TextStyle(fontSize: 13, height: 1.5)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx), child: Text(T('ok'))),
+        ],
+      ),
+    );
   }
 
   /// 全书语音缓存管理：任务控制（开始/暂停/继续/取消）+ 缓存占用 + 清除
@@ -3982,6 +3999,7 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
               book: cacheBook,
               bookId: cacheBook.id,
               store: store,
+              workers: _settings.wholeBookCacheThreads,
             ));
     // 重进页面/进程重启后任务实例为空：先从磁盘恢复已有缓存，避免"整本缓存为 0"
     if (task.status.state == 'idle') {
@@ -4050,7 +4068,76 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
                       const SizedBox(height: 10),
                       Text('${T('voice')}: ${_voiceLabel(voice)} · ${T('rateLabel', {'rate': rate.toStringAsFixed(2)})}',
                         key: const ValueKey('cache-binding'), style: const TextStyle(fontSize: 13)),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 6),
+                      ListTile(
+                        key: const ValueKey('cache-threads-whole'),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(T('cacheThreadsWhole'), style: const TextStyle(fontSize: 13)),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('${task.workerCount}', style: const TextStyle(fontSize: 13, color: Color(0xFF6498B5))),
+                          IconButton(
+                            key: const ValueKey('cache-threads-whole-info'),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.info_outline, size: 16, color: Color(0xFF6498B5)),
+                            onPressed: () => _showCacheThreadTip(ctx, T('cacheThreadsWholeTip')),
+                          ),
+                        ]),
+                        onTap: () async {
+                          final v = await showDialog<int>(
+                            context: ctx,
+                            builder: (_) => _IntegerInputDialog(
+                              title: T('cacheThreadsWhole'),
+                              help: T('cacheThreadsWholeHint'),
+                              value: task.workerCount,
+                              minimum: BookCacheTask.minWorkerCount,
+                              maximum: BookCacheTask.maxWorkerCount,
+                              inputKey: const ValueKey('cache-threads-whole-input'),
+                            ),
+                          );
+                          if (v == null) return;
+                          task.updateWorkerCount(v);
+                          _settings.wholeBookCacheThreads = v;
+                          widget.storage.saveSettings(_settings.toJson());
+                          if (ctx.mounted) setSheetState(() {});
+                        },
+                      ),
+                      ListTile(
+                        key: const ValueKey('cache-threads-online'),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(T('cacheThreadsOnline'), style: const TextStyle(fontSize: 13)),
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Text('${_tts.onlineCacheThreads}', style: const TextStyle(fontSize: 13, color: Color(0xFF6498B5))),
+                          IconButton(
+                            key: const ValueKey('cache-threads-online-info'),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.info_outline, size: 16, color: Color(0xFF6498B5)),
+                            onPressed: () => _showCacheThreadTip(ctx, T('cacheThreadsOnlineTip')),
+                          ),
+                        ]),
+                        onTap: () async {
+                          final v = await showDialog<int>(
+                            context: ctx,
+                            builder: (_) => _IntegerInputDialog(
+                              title: T('cacheThreadsOnline'),
+                              help: T('cacheThreadsOnlineHint'),
+                              value: _tts.onlineCacheThreads,
+                              minimum: TtsReader.minCacheThreads,
+                              maximum: TtsReader.maxCacheThreads,
+                              inputKey: const ValueKey('cache-threads-online-input'),
+                            ),
+                          );
+                          if (v == null) return;
+                          _tts.setOnlineCacheThreads(v);
+                          _settings.onlineCacheThreads = v;
+                          widget.storage.saveSettings(_settings.toJson());
+                          if (ctx.mounted) setSheetState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           if (active)

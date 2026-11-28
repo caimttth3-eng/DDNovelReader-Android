@@ -31,8 +31,11 @@ class BookCacheTask {
   final String bookId;
   final TtsCacheStore store;
 
-  // 边听边缓存时留出带宽给朗读，2 路更稳
-  static const int workerCount = 2;
+  /// 整本缓存下载并发线程数（默认 2，可在全本缓存面板调整，1–8）。
+  int workerCount = defaultWorkerCount;
+  static const int defaultWorkerCount = 2;
+  static const int minWorkerCount = 1;
+  static const int maxWorkerCount = 8;
   static const int saveInterval = 20;
 
   List<(int, int, String)> _tasks = [];
@@ -49,6 +52,7 @@ class BookCacheTask {
   bool _cancelled = false;
   bool _paused = false;
   int _aliveWorkers = 0;
+  int _workerEpoch = 0;
   int _lastSave = 0;
 
   /// 进度变化回调（UI 刷新）
@@ -58,7 +62,10 @@ class BookCacheTask {
   final ValueNotifier<BookCacheStatus> statusNotifier =
       ValueNotifier(const BookCacheStatus('idle', 0, 0));
 
-  BookCacheTask({required this.book, required this.bookId, required this.store});
+  BookCacheTask({required this.book, required this.bookId, required this.store,
+    int? workers}) {
+    if (workers != null) workerCount = workers.clamp(minWorkerCount, maxWorkerCount);
+  }
 
   BookCacheStatus get status => BookCacheStatus(_state, _done, _total);
 
@@ -258,6 +265,9 @@ class BookCacheTask {
   void pause() {
     if (_state != 'caching') return;
     _paused = true;
+    // 在跑的 worker 收尾时不再影响新一轮工作计数
+    _workerEpoch++;
+    _aliveWorkers = 0;
     _state = 'paused';
     _save();
     _notify();
@@ -274,26 +284,40 @@ class BookCacheTask {
   void cancel() {
     _cancelled = true;
     _paused = false;
+    _workerEpoch++;
+    _aliveWorkers = 0;
     _state = 'cancelled';
     _save();
     _notify();
   }
 
-  void _spawnWorkers() {
-    _aliveWorkers = workerCount;
-    for (var i = 0; i < workerCount; i++) {
-      unawaited(_worker());
+  /// 调整整本缓存线程数：运行中改为「暂停 → 改 → 继续」，未开始时下次开始生效。
+  void updateWorkerCount(int value) {
+    final count = value.clamp(minWorkerCount, maxWorkerCount);
+    if (count == workerCount) return;
+    workerCount = count;
+    if (_state == 'caching') {
+      pause();
+      resume();
     }
   }
 
-  Future<void> _worker() async {
+  void _spawnWorkers() {
+    final epoch = ++_workerEpoch;
+    _aliveWorkers = workerCount;
+    for (var i = 0; i < workerCount; i++) {
+      unawaited(_worker(epoch));
+    }
+  }
+
+  Future<void> _worker(int epoch) async {
     while (true) {
       if (_cancelled) {
-        _finalizeWorker();
+        _finalizeWorker(epoch);
         return;
       }
       if (_paused) {
-        _finalizeWorker();
+        _finalizeWorker(epoch);
         return;
       }
       final idx = _next++;
@@ -323,7 +347,7 @@ class BookCacheTask {
       await store.write(ci, off, audio);
       _markDone(idx);
     }
-    _finalizeWorker();
+    _finalizeWorker(epoch);
   }
 
   void _markDone(int idx) {
@@ -336,7 +360,9 @@ class BookCacheTask {
     }
   }
 
-  void _finalizeWorker() {
+  void _finalizeWorker(int epoch) {
+    // 已被 pause/cancel/重新起跑接管：旧一代 worker 不参与计数与终态判定
+    if (epoch != _workerEpoch) return;
     _aliveWorkers--;
     if (_aliveWorkers > 0) return;
     // 最后一个 worker 退出：判定终态（单 isolate 内同步检查，无竞态）

@@ -10,13 +10,20 @@ class SystemVoice {
   final String quality; // default / enhanced / premium
   final String gender;
 
+  /// Siri 品牌音色（iOS，含系统已下载的神经网络版本）
+  final bool isSiri;
+
   const SystemVoice({
     required this.id,
     required this.name,
     required this.lang,
     this.quality = 'default',
     this.gender = '',
+    this.isSiri = false,
   });
+
+  /// 非默认音质（增强 / 优质＝神经网络音色）
+  bool get isEnhanced => quality != 'default';
 }
 
 class SystemTtsClient {
@@ -76,6 +83,7 @@ class SystemTtsClient {
         lang: '${m['lang'] ?? ''}',
         quality: '${m['quality'] ?? 'default'}',
         gender: '${m['gender'] ?? ''}',
+        isSiri: m['isSiri'] == true,
       )).where((v) => v.id.isNotEmpty).toList();
     } on MissingPluginException {
       return const [];

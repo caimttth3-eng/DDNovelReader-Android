@@ -16,6 +16,7 @@ import '../services/book_parser.dart';
 import '../services/sync_engine.dart';
 import '../services/tts_cache_store.dart';
 import '../services/cache_diagnostics.dart';
+import '../services/edge_tts.dart';
 import '../services/updater.dart';
 import '../widgets/book_card.dart';
 import 'about_screen.dart';
@@ -479,14 +480,41 @@ class _ShelfScreenState extends State<ShelfScreen> {
       return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
     }
 
-    String bookTitleOf(String safeId) {
+    String bookTitleOf(CacheBookInfo info) {
       for (final b in _books) {
-        if (TtsCacheStore.safeId(b.cacheDirName) == safeId ||
-            TtsCacheStore.safeId(b.id) == safeId) {
+        if (TtsCacheStore.safeId(b.cacheDirName) == info.key ||
+            TtsCacheStore.safeId(b.id) == info.key) {
           return b.title;
         }
       }
-      return safeId;
+      if (info.title.isNotEmpty) return info.title;
+      final short = info.key.length > 6 ? info.key.substring(0, 6) : info.key;
+      return T('cacheUnknownBook', {'name': short});
+    }
+
+    String voiceNameOf(String voice) {
+      for (final v in edgeVoices) {
+        if (v.id != voice) continue;
+        return (AppI18n.current == AppLang.zhHans || AppI18n.current == AppLang.zhHant)
+            ? v.zhName
+            : v.enName;
+      }
+      return voice;
+    }
+
+    /// 明细副标题：主分组信息，多组时追加总组数
+    String metaOf(CacheBookInfo info) {
+      final p = info.primary;
+      final base = p == null
+          ? ''
+          : T('cacheEntryMeta', {
+              'name': voiceNameOf(p.voice),
+              'rate': p.rateLabel,
+              'n': '${p.sentences}',
+            });
+      return info.groups.length > 1
+          ? '$base · ${T('cacheGroupExtra', {'n': '${info.groups.length}'})}'
+          : base;
     }
 
     // 清理一本书：若该书有运行中的缓存任务，先取消并从全局表移除
@@ -510,7 +538,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
     }
 
     var total = -1;
-    var books = <(String, int)>[];
+    var books = <CacheBookInfo>[];
+    final expanded = <String>{};
     var loaded = false;
 
     await showModalBottomSheet<void>(
@@ -523,7 +552,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
             loaded = true;
             () async {
               total = await TtsCacheStore.totalSize();
-              books = await TtsCacheStore.listBookSizes();
+              books = await TtsCacheStore.listBookInfos();
               if (ctx.mounted) setSheetState(() {});
             }();
           }
@@ -572,7 +601,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                           total = -1;
                           setSheetState(() {});
                           total = await TtsCacheStore.totalSize();
-                          books = await TtsCacheStore.listBookSizes();
+                          books = await TtsCacheStore.listBookInfos();
                           if (ctx.mounted) setSheetState(() {});
                         },
                       ),
@@ -607,61 +636,113 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         child: ListView.separated(
                           shrinkWrap: true,
                           itemCount: books.length,
-                          separatorBuilder: (_, __) =>
-                              const Divider(height: 1, color: Color(0xFFE0D6C4)),
+                          separatorBuilder: (_, __) => const SizedBox.shrink(),
                           itemBuilder: (_, i) {
-                            final (safeId, bytes) = books[i];
-                            return Row(
+                            final info = books[i];
+                            final isOpen = expanded.contains(info.key);
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    bookTitleOf(safeId),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 14),
+                                InkWell(
+                                  onTap: () => setSheetState(() {
+                                    if (isOpen) {
+                                      expanded.remove(info.key);
+                                    } else {
+                                      expanded.add(info.key);
+                                    }
+                                  }),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 6),
+                                    child: Row(
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Icon(isOpen ? Icons.expand_less : Icons.expand_more,
+                                            size: 18, color: Colors.black38),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(bookTitleOf(info),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(fontSize: 14)),
+                                              const SizedBox(height: 2),
+                                              Text(metaOf(info),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 11, color: Colors.black45)),
+                                            ],
+                                          ),
+                                        ),
+                                        Text(fmtSize(info.bytes),
+                                            style: const TextStyle(
+                                                fontSize: 13, color: Colors.black54)),
+                                        TextButton(
+                                          onPressed: () async {
+                                            final ok = await showDialog<bool>(
+                                              context: ctx,
+                                              builder: (dctx) => AlertDialog(
+                                                title: Text(T('cacheClearBook')),
+                                                content: Text(T('cacheClearConfirm')),
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        Navigator.pop(dctx, false),
+                                                    child: Text(T('cancel')),
+                                                  ),
+                                                  FilledButton(
+                                                    onPressed: () =>
+                                                        Navigator.pop(dctx, true),
+                                                    child: Text(T('ok')),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                            if (ok != true) return;
+                                            await clearOne(info.key);
+                                            total = await TtsCacheStore.totalSize();
+                                            books =
+                                                await TtsCacheStore.listBookInfos();
+                                            if (ctx.mounted) {
+                                              setSheetState(() {});
+                                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                                SnackBar(
+                                                    content: Text(T('cacheCleared'))),
+                                              );
+                                            }
+                                          },
+                                          child: Text(T('cacheClear'),
+                                              style: const TextStyle(
+                                                  fontSize: 12, color: Color(0xFF8A5A2B))),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                                Text(fmtSize(bytes),
-                                    style: const TextStyle(
-                                        fontSize: 13, color: Colors.black54)),
-                                TextButton(
-                                  onPressed: () async {
-                                    final ok = await showDialog<bool>(
-                                      context: ctx,
-                                      builder: (dctx) => AlertDialog(
-                                        title: Text(T('cacheClearBook')),
-                                        content: Text(T('cacheClearConfirm')),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(dctx, false),
-                                            child: Text(T('cancel')),
+                                if (isOpen)
+                                  for (final g in info.groups)
+                                    Padding(
+                                      padding:
+                                          const EdgeInsets.only(left: 26, right: 8, bottom: 4),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                                '${voiceNameOf(g.voice)} · ${g.rateLabel} · '
+                                                '${T('cacheEntrySentences', {'n': '${g.sentences}'})}',
+                                                style: const TextStyle(
+                                                    fontSize: 12, color: Colors.black54)),
                                           ),
-                                          FilledButton(
-                                            onPressed: () =>
-                                                Navigator.pop(dctx, true),
-                                            child: Text(T('ok')),
-                                          ),
+                                          Text(fmtSize(g.bytes),
+                                              style: const TextStyle(
+                                                  fontSize: 12, color: Colors.black45)),
                                         ],
                                       ),
-                                    );
-                                    if (ok != true) return;
-                                    await clearOne(safeId);
-                                    total = await TtsCacheStore.totalSize();
-                                    books =
-                                        await TtsCacheStore.listBookSizes();
-                                    if (ctx.mounted) {
-                                      setSheetState(() {});
-                                      ScaffoldMessenger.of(ctx).showSnackBar(
-                                        SnackBar(
-                                            content: Text(T('cacheCleared'))),
-                                      );
-                                    }
-                                  },
-                                  child: Text(T('cacheClear'),
-                                      style: const TextStyle(
-                                          fontSize: 12, color: Color(0xFF8A5A2B))),
-                                ),
+                                    ),
+                                if (i < books.length - 1)
+                                  const Divider(height: 1, color: Color(0xFFE0D6C4)),
                               ],
                             );
                           },

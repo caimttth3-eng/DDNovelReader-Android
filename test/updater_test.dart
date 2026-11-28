@@ -39,4 +39,46 @@ void main() {
       expect(Updater.compareVersion('1.2.2', 'v1.3.0'), -1);
     });
   });
+
+  group('Updater.shouldNotify', () {
+    test('远端更高且没跳过 → 提示', () {
+      expect(Updater.shouldNotify(latest: 'v1.3.7', current: '1.3.5'), isTrue);
+    });
+    test('已是最新或更低 → 不提示', () {
+      expect(Updater.shouldNotify(latest: 'v1.3.5', current: '1.3.5'), isFalse);
+      expect(Updater.shouldNotify(latest: 'v1.3.4', current: '1.3.5'), isFalse);
+    });
+    test('跳过的是同一版本 → 下次打开不再提示', () {
+      expect(
+        Updater.shouldNotify(latest: 'v1.3.6', current: '1.3.5', skipped: 'v1.3.6'),
+        isFalse,
+      );
+      expect(
+        Updater.shouldNotify(latest: '1.3.6', current: '1.3.5', skipped: 'v1.3.6'),
+        isFalse,
+      );
+    });
+    test('跳过更高版本后，远端回落也不再提示', () {
+      expect(
+        Updater.shouldNotify(latest: 'v1.3.6', current: '1.3.5', skipped: 'v1.3.9'),
+        isFalse,
+      );
+    });
+    test('远端又发了更高版本 → 重新提示', () {
+      expect(
+        Updater.shouldNotify(latest: 'v1.3.8', current: '1.3.5', skipped: 'v1.3.6'),
+        isTrue,
+      );
+    });
+    test('空跳过值按未跳过处理', () {
+      expect(
+        Updater.shouldNotify(latest: 'v1.3.6', current: '1.3.5', skipped: ''),
+        isTrue,
+      );
+      expect(
+        Updater.shouldNotify(latest: 'v1.3.6', current: '1.3.5', skipped: null),
+        isTrue,
+      );
+    });
+  });
 }

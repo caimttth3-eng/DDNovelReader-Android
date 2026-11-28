@@ -307,6 +307,10 @@ class ReadingSettings {
   static const defaultPrefetchSentences = 8;
   static const minPrefetchSentences = 0;
   static const maxPrefetchSentences = 100;
+  static const defaultOnlineCacheThreads = 3;
+  static const defaultWholeBookCacheThreads = 2;
+  static const minCacheThreads = 1;
+  static const maxCacheThreads = 8;
   double brightness = 0.25;
   bool automaticBrightness = true;
   int autoPageSeconds = 20;
@@ -330,6 +334,10 @@ class ReadingSettings {
   double lineHeight = 1.6;
   double speechRate = 1.0; // edge-tts 语速倍数：1.0=正常, 0.5=慢速, 2.0=快速
   int prefetchSentences = defaultPrefetchSentences;
+  // 边听边缓存（在线预取）并发合成线程数
+  int onlineCacheThreads = defaultOnlineCacheThreads;
+  // 整本缓存下载（全书合成）并发线程数
+  int wholeBookCacheThreads = defaultWholeBookCacheThreads;
   bool systemFallbackActive = false;
   String voice = '';
   String themeMode = 'system';
@@ -384,6 +392,8 @@ class ReadingSettings {
         'lineHeight': lineHeight,
         'speechRate': speechRate,
         'prefetchSentences': prefetchSentences,
+        'onlineCacheThreads': onlineCacheThreads,
+        'wholeBookCacheThreads': wholeBookCacheThreads,
         'systemFallbackActive': systemFallbackActive,
         'voice': voice,
         'themeMode': themeMode,
@@ -436,6 +446,10 @@ class ReadingSettings {
     s.speechRate = normalizeSpeechRate((json['speechRate'] as num?)?.toDouble() ?? s.speechRate);
     s.prefetchSentences = ((json['prefetchSentences'] as num?)?.toInt() ?? defaultPrefetchSentences)
       .clamp(minPrefetchSentences, maxPrefetchSentences);
+    s.onlineCacheThreads = ((json['onlineCacheThreads'] as num?)?.toInt() ?? defaultOnlineCacheThreads)
+      .clamp(minCacheThreads, maxCacheThreads);
+    s.wholeBookCacheThreads = ((json['wholeBookCacheThreads'] as num?)?.toInt()
+      ?? defaultWholeBookCacheThreads).clamp(minCacheThreads, maxCacheThreads);
     s.voice = json['voice'] as String? ?? '';
     s.systemFallbackActive = json['systemFallbackActive'] as bool? ?? false;
     final themeMode = json['themeMode'];
