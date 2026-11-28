@@ -1,6 +1,7 @@
 ﻿// 来源：NayGnehz/DDNovelReader-Android 的 PR #2（commit 27b6a1e，部分代码，已修改适配本项目的缓存/同步架构）。
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
@@ -631,6 +632,44 @@ class TtsCacheStore {
       }
     } catch (_) {}
     return n;
+  }
+
+  /// 清除整本书缓存目录 —— 放到后台 isolate 做，主线程不卡帧。
+  /// 整目录一次删除，成百上千个 mp3 时比逐个 await 快得多。
+  static Future<void> clearBookDetached(String cacheKeyName) async {
+    try {
+      final root = await rootDir();
+      final d =
+          Directory([root.path, cacheKeyName].join(Platform.pathSeparator));
+      if (!await d.exists()) return;
+      final path = d.path;
+      await Isolate.run(() {
+        try {
+          final dir = Directory(path);
+          if (dir.existsSync()) dir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
+  /// 清空全部缓存 —— 同样放后台 isolate，避免主线程卡住。
+  static Future<void> clearAllDetached() async {
+    try {
+      final root = await rootDir();
+      if (!await root.exists()) return;
+      final path = root.path;
+      await Isolate.run(() {
+        try {
+          final dir = Directory(path);
+          if (!dir.existsSync()) return;
+          for (final e in dir.listSync(followLinks: false)) {
+            try {
+              e.deleteSync(recursive: true);
+            } catch (_) {}
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
   }
 }
 

@@ -534,11 +534,14 @@ class _ShelfScreenState extends State<ShelfScreen> {
           activeBookCaches.remove(origId);
         }
       }
-      await TtsCacheStore.clearBook(safeId);
+      await TtsCacheStore.clearBookDetached(safeId);
     }
 
     var total = -1;
     var books = <CacheBookInfo>[];
+    // 正在清理的目标：单本用 contentKey，全部用 null+true
+    String? clearingKey;
+    var clearingAll = false;
     final expanded = <String>{};
     var loaded = false;
 
@@ -680,7 +683,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
                                             style: const TextStyle(
                                                 fontSize: 13, color: Colors.black54)),
                                         TextButton(
-                                          onPressed: () async {
+                                          onPressed: clearingKey != null || clearingAll
+                                              ? null
+                                              : () async {
                                             final ok = await showDialog<bool>(
                                               context: ctx,
                                               builder: (dctx) => AlertDialog(
@@ -701,21 +706,31 @@ class _ShelfScreenState extends State<ShelfScreen> {
                                               ),
                                             );
                                             if (ok != true) return;
+                                            setSheetState(() => clearingKey = info.key);
+                                            // 先让转圈渲一帧，再开始删
+                                            await Future<void>.delayed(
+                                                const Duration(milliseconds: 60));
                                             await clearOne(info.key);
                                             total = await TtsCacheStore.totalSize();
                                             books =
                                                 await TtsCacheStore.listBookInfos();
                                             if (ctx.mounted) {
-                                              setSheetState(() {});
+                                              setSheetState(() => clearingKey = null);
                                               ScaffoldMessenger.of(ctx).showSnackBar(
                                                 SnackBar(
                                                     content: Text(T('cacheCleared'))),
                                               );
                                             }
                                           },
-                                          child: Text(T('cacheClear'),
-                                              style: const TextStyle(
-                                                  fontSize: 12, color: Color(0xFF8A5A2B))),
+                                          child: clearingKey == info.key
+                                              ? const SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child: CircularProgressIndicator(
+                                                      strokeWidth: 2))
+                                              : Text(T('cacheClear'),
+                                                  style: const TextStyle(
+                                                      fontSize: 12, color: Color(0xFF8A5A2B))),
                                         ),
                                       ],
                                     ),
@@ -754,9 +769,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton.icon(
-                        icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                        label: Text(T('cacheClearAll')),
-                        onPressed: () async {
+                        icon: clearingAll
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.delete_sweep_outlined, size: 18),
+                        label: Text(clearingAll
+                            ? T('cacheClearing')
+                            : T('cacheClearAll')),
+                        onPressed: clearingKey != null || clearingAll
+                            ? null
+                            : () async {
                           final ok = await showDialog<bool>(
                             context: ctx,
                             builder: (dctx) => AlertDialog(
@@ -775,15 +799,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
                             ),
                           );
                           if (ok != true) return;
+                          setSheetState(() => clearingAll = true);
+                          await Future<void>.delayed(
+                              const Duration(milliseconds: 60));
                           for (final t in activeBookCaches.values.toList()) {
                             t.cancel();
                           }
                           activeBookCaches.clear();
-                          await TtsCacheStore.clearAll();
+                          await TtsCacheStore.clearAllDetached();
                           total = 0;
                           books = [];
                           if (ctx.mounted) {
-                            setSheetState(() {});
+                            setSheetState(() => clearingAll = false);
                             ScaffoldMessenger.of(ctx).showSnackBar(
                               SnackBar(content: Text(T('cacheCleared'))),
                             );

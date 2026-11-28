@@ -3855,7 +3855,7 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
       if (systemVoices.isNotEmpty) _systemVoiceAvailable = true;
     });
     _systemVoiceNames = {for (final v in systemVoices) v.id: v.name};
-    var enhancedOnly = false;
+    var enhancedOnly = _settings.voiceOnlyEnhanced;
     final selected = await showModalBottomSheet<String>(context: context,
       builder: (ctx) => StatefulBuilder(builder: (sheet, update) {
         final voices = sortedEdgeVoices();
@@ -3899,7 +3899,12 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
         items.add(SwitchListTile(dense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 20),
           title: Text(T('voiceOnlyEnhanced'), style: const TextStyle(fontSize: 13)),
-          value: enhancedOnly, onChanged: (v) { enhancedOnly = v; update(() {}); }));
+          value: enhancedOnly, onChanged: (v) {
+            enhancedOnly = v;
+            _settings.voiceOnlyEnhanced = v;
+            widget.storage.saveSettings(_settings.toJson());
+            update(() {});
+          }));
         for (final family in _voiceFamilyOrder) {
           final group = systemVoices.where((v) => _voiceFamily(v.lang) == family &&
               (!enhancedOnly || v.isEnhanced || v.isSiri)).toList()
