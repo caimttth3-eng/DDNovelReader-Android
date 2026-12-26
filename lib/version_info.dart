@@ -6,12 +6,13 @@ library;
 
 class VersionInfo {
   static const String appName = '多多朗读';
-  static const String version = '1.4.1';
-  static const String build = '24';
+  static const String version = '1.4.2';
+  static const String build = '25';
   static const String platform = 'Android';
 
   /// 更新记录，新版本在最上面。
   static const List<String> changelog = [
+    'v1.4.2：修复打开或导入大书时卡死、反复弹「无响应」的问题。整本书的解码、分章与切句改到后台执行，加载期间界面保持可操作。',
     'v1.4.1：新增「问 AI」。阅读时长按句子，或在阅读菜单点「问 AI」，把选中句子或当前章节连同理好的提问交给系统分享面板，选豆包、Kimi 等 AI 应用接着问，不用配置 Key。',
     'v1.4.0：书源搜索上线。支持导入 Legado（阅读）书源 JSON，书架菜单新增「书源搜索」「书源管理」：'
         '在已启用的书源里搜书名或作者，看详情后一键抓取整本存成本地书，加入书架照常阅读和朗读。'

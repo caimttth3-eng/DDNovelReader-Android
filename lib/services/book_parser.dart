@@ -1,6 +1,7 @@
 ﻿// 来源：NayGnehz/DDNovelReader-Android 的 PR #2（commit 27b6a1e，部分代码，已修改适配本项目的缓存/同步架构）。
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -109,6 +110,46 @@ class BookParser {
         error: e.toString(),
       );
     }
+  }
+
+  /// 在后台 isolate 解析整本书（UI 线程必须用这个入口，不要直接 `parse`）。
+  ///
+  /// [parse] 里的解码、智能分章、TTS 清洗和切句都是同步 CPU 计算，长书要跑
+  /// 好几秒；放在 UI isolate 会卡死主线程超过 5 秒，被系统判定 ANR
+  /// 「多多朗读无响应」。这里把整段解析丢到临时 isolate，结果经
+  /// `Isolate.run`（Isolate.exit）零拷贝转回，并写入主 isolate 的解析缓存。
+  static Future<Book> parseInBackground({
+    required String id,
+    required String filePath,
+    required String title,
+    required BookFormat format,
+    required DateTime addedAt,
+  }) async {
+    String? cacheKey;
+    try {
+      final stat = await File(filePath).stat();
+      cacheKey = '$filePath|${stat.size}|${stat.modified.millisecondsSinceEpoch}|$id';
+      final cached = _parsedCache[cacheKey];
+      if (cached != null) return cached;
+    } catch (_) {
+      // stat 失败交给后台 parse 统一产出 Book.failed
+    }
+    final book = await Isolate.run(
+      () => BookParser().parse(
+        id: id,
+        filePath: filePath,
+        title: title,
+        format: format,
+        addedAt: addedAt,
+      ),
+    );
+    if (cacheKey != null) {
+      _parsedCache[cacheKey] = book;
+      if (_parsedCache.length > 2) {
+        _parsedCache.remove(_parsedCache.keys.first);
+      }
+    }
+    return book;
   }
 
   /// 最近解析过的书籍（最多 2 本），避免重复打开同一本书时重新分章

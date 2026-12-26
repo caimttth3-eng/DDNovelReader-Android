@@ -213,8 +213,7 @@ class _SourceSearchScreenState extends State<SourceSearchScreen> {
       if (!await bookDir.exists()) await bookDir.create(recursive: true);
       final path = '${bookDir.path}/$id.txt';
       await File(path).writeAsString(text);
-      final parser = BookParser();
-      final book = await parser.parse(
+      final book = await BookParser.parseInBackground(
         id: id,
         filePath: path,
         title: title,

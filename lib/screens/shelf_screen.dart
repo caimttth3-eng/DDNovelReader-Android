@@ -36,7 +36,6 @@ class ShelfScreen extends StatefulWidget {
 
 class _ShelfScreenState extends State<ShelfScreen> {
   final AppStorage _storage = AppStorage();
-  final BookParser _parser = BookParser();
   final AnnotationStore _annotations = AnnotationStore();
 
   List<BookMeta> _books = [];
@@ -243,8 +242,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
       final id =
           '${DateTime.now().microsecondsSinceEpoch}_${title.hashCode}';
 
-      // 解析
-      final book = await _parser.parse(
+      // 解析（长书分章/切句是秒级 CPU 计算，必须放后台 isolate，否则 UI 卡死触发 ANR）
+      final book = await BookParser.parseInBackground(
         id: id,
         filePath: path,
         title: title,
@@ -461,7 +460,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
           storage: _storage,
           sourceMeta: meta,
           loadBook: () async {
-            final book = await _parser.parse(
+            final book = await BookParser.parseInBackground(
               id: meta.id,
               filePath: meta.filePath,
               title: meta.title,
