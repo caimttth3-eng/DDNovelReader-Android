@@ -1,4 +1,4 @@
-﻿library;
+library;
 
 // 版本信息与更新记录（安卓版）。
 // 版本号与 pubspec.yaml 的 `version` 保持一致（发布一条龙第 2 步）。
@@ -6,12 +6,13 @@
 
 class VersionInfo {
   static const String appName = '多多朗读';
-  static const String version = '1.4.0';
-  static const String build = '23';
+  static const String version = '1.4.1';
+  static const String build = '24';
   static const String platform = 'Android';
 
   /// 更新记录，新版本在最上面。
   static const List<String> changelog = [
+    'v1.4.1：新增「问 AI」。阅读时长按句子，或在阅读菜单点「问 AI」，把选中句子或当前章节连同理好的提问交给系统分享面板，选豆包、Kimi 等 AI 应用接着问，不用配置 Key。',
     'v1.4.0：书源搜索上线。支持导入 Legado（阅读）书源 JSON，书架菜单新增「书源搜索」「书源管理」：'
         '在已启用的书源里搜书名或作者，看详情后一键抓取整本存成本地书，加入书架照常阅读和朗读。'
         '纯网页规则（默认/CSS/XPath/JSON 选择器）的书源可直接用，含 JS 脚本或需登录的书源会标明不支持。',

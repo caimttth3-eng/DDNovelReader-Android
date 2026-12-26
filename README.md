@@ -10,7 +10,7 @@
 
 ## 🎉 iOS 版正式上线
 
-**v1.3.0 起支持 iPhone / iPad，当前 v1.4.0**（新增 Legado 书源搜索与整本抓取），与安卓共用同一套阅读、朗读与同步能力。
+**v1.3.0 起支持 iPhone / iPad，当前 v1.4.1**（新增阅读页「问 AI」），与安卓共用同一套阅读、朗读与同步能力。
 
 > iOS 版以**未签名 IPA** 形式发布（不走 App Store），需要用签名工具自签安装。
 > 这是苹果的限制，不是安装包损坏；按下面的教程操作即可。
@@ -19,7 +19,7 @@
 
 前往 [Releases](https://github.com/caimttth3-eng/DDNovelReader-Android/releases) 下载：
 
-- iOS：`DDNovelReader_v1.4.0_unsigned.ipa`（约 9MB）
+- iOS：`DDNovelReader_v1.4.1_unsigned.ipa`（约 9MB）
 - Android：三个架构 APK（见下方「下载」）
 
 ### 系统要求
@@ -69,7 +69,7 @@
 ## 下载
 
 - **Android**：本仓库 [Releases](https://github.com/caimttth3-eng/DDNovelReader-Android/releases) 下载 APK（三架构）
-- **iOS**：同页下载 `DDNovelReader_v1.4.0_unsigned.ipa`，按上面的教程自签
+- **iOS**：同页下载 `DDNovelReader_v1.4.1_unsigned.ipa`，按上面的教程自签
 - **Windows / macOS / Linux**：前往 [桌面版发布页](https://github.com/caimttth3-eng/DDNovelReader) 下载（Windows 绿色免安装 exe / macOS DMG / Linux 单文件）
 
 > 桌面版功能更全：本地离线语音 + Edge 神经语音、整本语音缓存、书签划线笔记、全文搜索、多主题、定时播放。
@@ -109,6 +109,10 @@
 - 首位「添加书籍」占位卡，调用系统文件管理器
 - 支持 TXT / EPUB，最近打开的书排最前
 - 无限下滑滚动
+
+### 问 AI（v1.4.1 新增）
+- 阅读时长按句子 →「问 AI」：把该句连同书名、章节名交给系统分享面板，选豆包 / Kimi 等 AI 应用接着问
+- 阅读菜单 →「问 AI」：分享当前章节正文（超长自动截取），附总结提示词；不内置接口、不需要 Key
 
 ### 书源（v1.4.0 新增，兼容 Legado 书源）
 - 书架菜单「书源管理」：从文件或剪贴板导入 Legado（阅读）书源 JSON，可启用/停用、删除
@@ -192,6 +196,8 @@ zip -qry DuoDuoLangDu-unsigned.ipa Payload
 
 ## 版本历史
 
+### v1.4.1（2026-12-26）
+新增「问 AI」：阅读时长按句子，或在阅读菜单点「问 AI」，把选中句子或当前章节连同理好的提问交给系统分享面板，选豆包、Kimi 等 AI 应用接着问，不用配置 Key。安卓与 iOS 同批。
 ### v1.4.0（2026-12-26）
 书源搜索上线：书架菜单新增「书源搜索」「书源管理」，可导入 Legado（阅读）书源 JSON，搜书名或作者、看详情后一键抓取整本存成本地书加入书架，阅读和朗读照常；纯网页规则（默认/CSS/XPath/JSON 选择器）的书源可直接用，含 JS 脚本或需登录的书源会标明不支持。安卓与 iOS 同批。
 ### v1.3.6（2026-11-28）

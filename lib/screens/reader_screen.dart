@@ -13,6 +13,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../i18n.dart';
+import '../services/ai_share.dart';
 import '../services/app_appearance.dart';
 import '../services/sync_engine.dart';
 import '../services/reading_text.dart';
@@ -1047,6 +1048,11 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
                   Navigator.pop(ctx, 'copy');
                 },
               ),
+              ListTile(
+                leading: const Icon(Icons.smart_toy_outlined),
+                title: Text(T('askAi')),
+                onTap: () => Navigator.pop(ctx, 'ai'),
+              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -1057,6 +1063,8 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
         await _addBookmarkAt(it);
       } else if (action == 'copy') {
         await _copySentence(it, para);
+      } else if (action == 'ai') {
+        await _askAiSentence(it, para);
       } else if (action.startsWith('color:')) {
         await _addHighlightAt(it, para, int.parse(action.split(':')[1]));
       }
@@ -1115,6 +1123,11 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
               title: Text(T('copy')),
               onTap: () => Navigator.pop(ctx, 'copy'),
             ),
+            ListTile(
+              leading: const Icon(Icons.smart_toy_outlined),
+              title: Text(T('askAi')),
+              onTap: () => Navigator.pop(ctx, 'ai'),
+            ),
             const SizedBox(height: 8),
           ],
         ),
@@ -1127,6 +1140,8 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
       await _removeHighlightOf(it, para);
     } else if (action == 'copy') {
       await _copySentence(it, para);
+    } else if (action == 'ai') {
+      await _askAiSentence(it, para);
     } else if (action.startsWith('color:')) {
       final color = int.parse(action.split(':')[1]);
       setState(() {
@@ -1151,6 +1166,52 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
     var preview = text.replaceAll('\n', '');
     if (preview.length > 15) preview = preview.substring(0, 15);
     _showToast(T('copied', {'text': preview}));
+  }
+
+  String _chapterTitleAt(int index) {
+    if (index < 0 || index >= _book.chapters.length) return '';
+    return _book.chapters[index].title;
+  }
+
+  Rect? _shareOrigin() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// 长按句子 →「问 AI」：把该句连同书名/章节名交给系统分享面板（豆包、Kimi 等）。
+  Future<void> _askAiSentence(_Item it, Paragraph para) async {
+    final payload = buildSentenceShare(
+      book: _book.title,
+      chapter: _chapterTitleAt(it.chapterIndex),
+      sentence: _sentenceText(it, para),
+    );
+    try {
+      await shareAiPayload(payload, origin: _shareOrigin());
+    } catch (_) {
+      if (mounted) _showToast(T('aiShareFail'));
+    }
+  }
+
+  /// 阅读菜单 →「问 AI」：把当前章节正文（超长截断）交给系统分享面板。
+  Future<void> _askAiChapter() async {
+    if (_book.chapters.isEmpty) return;
+    final c = _chapter.clamp(0, _book.chapters.length - 1);
+    final chapter = _book.chapters[c];
+    final content = chapter.paragraphs
+        .map((p) => p.display.trim())
+        .where((s) => s.isNotEmpty)
+        .join('\n');
+    final payload = buildChapterShare(
+      book: _book.title,
+      chapter: chapter.title,
+      content: content,
+    );
+    try {
+      await shareAiPayload(payload, origin: _shareOrigin());
+    } catch (_) {
+      if (mounted) _showToast(T('aiShareFail'));
+    }
   }
 
   TextSpan _paragraphSpan(_Item it, Paragraph para, {bool gestures = true}) {
@@ -4411,7 +4472,9 @@ class _ReaderScreenState extends State<ReaderScreen> with TickerProviderStateMix
                   _quickAction(ReaderSymbol.play, T('autoPage'), _openAutoPage),
                 ]),
                 Row(children: [
-                  const Expanded(child: SizedBox()),
+                  Expanded(child: IconButton(key: const ValueKey('reader-ask-ai'), tooltip: T('askAi'), iconSize: 28,
+                    icon: const Icon(Icons.smart_toy_outlined, size: 28, color: Colors.white70),
+                    onPressed: () { setState(() => _showQuickMenu = false); _askAiChapter(); })),
                   _quickAction(ReaderSymbol.bookmark, T('addBookmark'), _addCurrentBookmark),
                   _quickAction(ReaderSymbol.rotate, T('rotateScreen'), _toggleOrientation),
                   _quickAction(ReaderSymbol.settings, T('readerSettings'), () => _openSettingsPanel('all')),
