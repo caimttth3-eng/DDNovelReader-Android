@@ -72,5 +72,15 @@ void main() {
       final title = chapters[0].$1;
       expect(title.contains('正文') || title.contains('第 1 节'), isTrue);
     });
+
+    test('内层标题规范化后比原文长时不得越界 RangeError', () {
+      // 第1章 的标题名把紧随其后的「第2章：…」也吞进去了（全角冒号在名字字符集内），
+      // 规范化标题 '第1章 第2章：测试名' 比原文跨度长；曾按 off+title.length 切正文直接崩
+      final text =
+          '正文。第1章：第2章：测试名\n内容一\n。第3章 正常名\n内容二\n。第4章 又一章\n内容三';
+      final chapters = makeChapters(text);
+      expect(chapters.length, greaterThanOrEqualTo(2));
+      expect(chapters.map((c) => c.$2).join(), contains('内容三'));
+    });
   });
 }

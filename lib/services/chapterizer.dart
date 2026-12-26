@@ -188,9 +188,13 @@ List<(int, String)> _detectHeads(List<String> lines) {
 
 class _InnerHead {
   final int off;
+  /// 标题在原文中的真实结束偏移（含原文里的空白/冒号差异），切正文必须用它，
+  /// 不能用 off + title.length：title 是规范化后的 '第N章 名称'，长度可能与原文不一致，
+  /// 一旦比原文更长就会越过下一个标题起点，substring(start, end) 直接 RangeError。
+  final int end;
   final String title;
   final int? num;
-  _InnerHead(this.off, this.title, this.num);
+  _InnerHead(this.off, this.end, this.title, this.num);
 }
 
 /// 正文中穿插的「第X章 章节名」（内层真章节）
@@ -214,7 +218,8 @@ List<_InnerHead> _detectInnerHeads(List<String> lines) {
       final name = m2.group(1)!;
       if (name.length > 30) continue;
       final title = '第${m.group(1)}章 $name';
-      heads.add(_InnerHead(offsets[i] + m.start, title, _parseOrd(m.group(1)!)));
+      heads.add(_InnerHead(offsets[i] + m.start, offsets[i] + m.end + m2.end,
+          title, _parseOrd(m.group(1)!)));
     }
   }
   return heads;
@@ -260,8 +265,8 @@ List<(String, String)> _splitByInner(String text, List<_InnerHead> heads) {
   final intro = _strip(_stripOuterResid(text.substring(0, heads[0].off)));
   if (intro.isNotEmpty) chapters.add(('简介', intro));
   for (var k = 0; k < heads.length; k++) {
-    final start = heads[k].off + heads[k].title.length;
     final end = k + 1 < heads.length ? heads[k + 1].off : text.length;
+    final start = heads[k].end > end ? end : heads[k].end;
     var body = _stripOuterResid(text.substring(start, end))
         .replaceAll(RegExp(r'^\n+|\n+$'), '');
     final (t, b) = _absorbInlineTitle(heads[k].title, body);
@@ -387,11 +392,13 @@ String _addLinebreaks(String text) {
     idx = m.end;
   }
   parts.add(text.substring(idx));
-  // parts 形如 [seg0, seg1, seg2, ...]，每两段拼一句
+  // parts 形如 [seg0, seg1(标点), seg2, seg3(标点), ...]；末尾可能剩一段没有句末标点的文字，
+  // 也必须拼进去，否则最后一段正文会被整段丢掉（如正文只有「内容三」时整章变空）
   final lines = <String>[];
   var cur = '';
-  for (var i = 0; i + 1 < parts.length; i += 2) {
-    cur += parts[i] + parts[i + 1];
+  for (var i = 0; i < parts.length; i += 2) {
+    cur += parts[i];
+    if (i + 1 < parts.length) cur += parts[i + 1];
     if (cur.length >= 80) {
       lines.add(_strip(cur));
       cur = '';

@@ -10,7 +10,7 @@
 
 ## 🎉 iOS 版正式上线
 
-**v1.3.0 起支持 iPhone / iPad，当前 v1.3.6**（跳过版本修复、缓存管理列书名、缓存线程数设置、iOS Siri 音色），与安卓共用同一套阅读、朗读与同步能力。
+**v1.3.0 起支持 iPhone / iPad，当前 v1.4.0**（新增 Legado 书源搜索与整本抓取），与安卓共用同一套阅读、朗读与同步能力。
 
 > iOS 版以**未签名 IPA** 形式发布（不走 App Store），需要用签名工具自签安装。
 > 这是苹果的限制，不是安装包损坏；按下面的教程操作即可。
@@ -19,7 +19,7 @@
 
 前往 [Releases](https://github.com/caimttth3-eng/DDNovelReader-Android/releases) 下载：
 
-- iOS：`DDNovelReader_v1.3.6_unsigned.ipa`（约 9MB）
+- iOS：`DDNovelReader_v1.4.0_unsigned.ipa`（约 9MB）
 - Android：三个架构 APK（见下方「下载」）
 
 ### 系统要求
@@ -69,7 +69,7 @@
 ## 下载
 
 - **Android**：本仓库 [Releases](https://github.com/caimttth3-eng/DDNovelReader-Android/releases) 下载 APK（三架构）
-- **iOS**：同页下载 `DDNovelReader_v1.3.6_unsigned.ipa`，按上面的教程自签
+- **iOS**：同页下载 `DDNovelReader_v1.4.0_unsigned.ipa`，按上面的教程自签
 - **Windows / macOS / Linux**：前往 [桌面版发布页](https://github.com/caimttth3-eng/DDNovelReader) 下载（Windows 绿色免安装 exe / macOS DMG / Linux 单文件）
 
 > 桌面版功能更全：本地离线语音 + Edge 神经语音、整本语音缓存、书签划线笔记、全文搜索、多主题、定时播放。
@@ -109,6 +109,11 @@
 - 首位「添加书籍」占位卡，调用系统文件管理器
 - 支持 TXT / EPUB，最近打开的书排最前
 - 无限下滑滚动
+
+### 书源（v1.4.0 新增，兼容 Legado 书源）
+- 书架菜单「书源管理」：从文件或剪贴板导入 Legado（阅读）书源 JSON，可启用/停用、删除
+- 书架菜单「书源搜索」：在已启用书源里搜书名或作者，看详情后一键抓取整本正文存成本地 TXT 加入书架
+- 支持默认规则、`@css:`、`@xpath:`、`@json:` 及 `&&` / `||` / `##` 替换；含 JS 脚本或需登录的书源会标明「不支持」
 
 ### 自选字体
 - 设置面板「字体更换」：导入 .ttf/.otf，立即生效、重启自动加载；不内置字体
@@ -187,6 +192,8 @@ zip -qry DuoDuoLangDu-unsigned.ipa Payload
 
 ## 版本历史
 
+### v1.4.0（2026-12-26）
+书源搜索上线：书架菜单新增「书源搜索」「书源管理」，可导入 Legado（阅读）书源 JSON，搜书名或作者、看详情后一键抓取整本存成本地书加入书架，阅读和朗读照常；纯网页规则（默认/CSS/XPath/JSON 选择器）的书源可直接用，含 JS 脚本或需登录的书源会标明不支持。安卓与 iOS 同批。
 ### v1.3.6（2026-11-28）
 更新提示、缓存管理与 iOS 本地语音：跳过某个版本后不再提醒；缓存管理按书名显示占用、可展开看明细并一键清掉，清理时按钮转圈；全本缓存可自设下载与在线缓存路数，行尾有建议；iPhone 本地语音可选到 Siri 的声音，「仅显示优化音质」默认打开并记住选择。安卓与 iOS 同批。
 ### v1.3.5（2026-11-24）

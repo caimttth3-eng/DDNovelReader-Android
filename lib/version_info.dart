@@ -6,12 +6,15 @@
 
 class VersionInfo {
   static const String appName = '多多朗读';
-  static const String version = '1.3.6';
-  static const String build = '22';
+  static const String version = '1.4.0';
+  static const String build = '23';
   static const String platform = 'Android';
 
   /// 更新记录，新版本在最上面。
   static const List<String> changelog = [
+    'v1.4.0：书源搜索上线。支持导入 Legado（阅读）书源 JSON，书架菜单新增「书源搜索」「书源管理」：'
+        '在已启用的书源里搜书名或作者，看详情后一键抓取整本存成本地书，加入书架照常阅读和朗读。'
+        '纯网页规则（默认/CSS/XPath/JSON 选择器）的书源可直接用，含 JS 脚本或需登录的书源会标明不支持。',
     'v1.3.6：更新提示、缓存管理和 iOS 声音一起修好。'
         '「跳过此版本」会记住，不会每次打开都再弹同一个更新。'
         '书架缓存管理按书名显示占用，点开能看明细，一键就能清掉，清理时按钮会转圈，清完自动刷新。'

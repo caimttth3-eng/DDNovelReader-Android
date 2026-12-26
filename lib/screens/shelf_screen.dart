@@ -21,6 +21,8 @@ import '../services/updater.dart';
 import '../widgets/book_card.dart';
 import 'about_screen.dart';
 import 'book_opening_screen.dart';
+import 'book_source_screen.dart';
+import 'source_search_screen.dart';
 import 'reader_screen.dart';
 import 'sync_screen.dart';
 
@@ -335,6 +337,14 @@ class _ShelfScreenState extends State<ShelfScreen> {
             icon: const Icon(Icons.more_vert, color: Color(0xFF5D3A1A)),
             onSelected: (v) {
               if (v == 'add') _addBook();
+              if (v == 'sourceSearch') {
+                SourceSearchScreen.open(context).then((_) {
+                  if (mounted) _loadAll();
+                });
+              }
+              if (v == 'sourceManage') {
+                BookSourceScreen.open(context);
+              }
               if (v == 'about') AboutScreen.show(context);
               if (v == 'cache') _openCacheManager();
               if (v == 'sync') _openSync();
@@ -347,6 +357,26 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     const Icon(Icons.library_add_outlined),
                     const SizedBox(width: 8),
                     Text(T('addBook')),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'sourceSearch',
+                child: Row(
+                  children: [
+                    const Icon(Icons.travel_explore),
+                    const SizedBox(width: 8),
+                    Text(T('bookSourceSearch')),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'sourceManage',
+                child: Row(
+                  children: [
+                    const Icon(Icons.rss_feed),
+                    const SizedBox(width: 8),
+                    Text(T('bookSourceManage')),
                   ],
                 ),
               ),
