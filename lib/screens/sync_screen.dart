@@ -50,7 +50,7 @@ class _SyncScreenState extends State<SyncScreen> {
   final _passCtl = TextEditingController();
   final _dirCtl = TextEditingController();
 
-  bool _auto = true;
+  bool _auto = false;
   bool _verifyTls = true;
   bool _busy = false;
   String _status = '';
@@ -75,7 +75,7 @@ class _SyncScreenState extends State<SyncScreen> {
       _dirCtl.text = (s[SyncEngine.cfgDir] as String? ?? '').trim().isEmpty
           ? SyncEngine.remoteDirDefault
           : s[SyncEngine.cfgDir] as String;
-      _auto = (s[SyncEngine.cfgAuto] as bool?) ?? true;
+      _auto = (s[SyncEngine.cfgAuto] as bool?) ?? false;
       _verifyTls = (s[SyncEngine.cfgVerifyTls] as bool?) ?? true;
       _lastTime = (s[SyncEngine.cfgLastTime] as num?)?.toDouble() ?? 0;
     });

@@ -1,12 +1,97 @@
 ﻿package com.ddnovelreader
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : AudioServiceActivity() {
     private val CHANNEL = "com.ddnovelreader/volume_keys"
+    private val SHARE_CHANNEL = "com.ddnovelreader/share_intent"
     private var channel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
+    private var pendingShareIntent: Intent? = null
+    private var currentIntentConsumed = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (isShareIntent(intent)) pendingShareIntent = intent
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isShareIntent(intent)) {
+            pendingShareIntent = intent
+            currentIntentConsumed = false
+            shareChannel?.invokeMethod("onShared", null)
+        }
+    }
+
+    private fun isShareIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val action = intent.action ?: return false
+        return action == Intent.ACTION_SEND ||
+            action == Intent.ACTION_SEND_MULTIPLE ||
+            action == Intent.ACTION_VIEW
+    }
+
+    private fun copyUriToInbox(uri: Uri): String? {
+        return try {
+            val inbox = File(filesDir, "shared_inbox")
+            if (!inbox.exists()) inbox.mkdirs()
+            var name = "shared_${System.currentTimeMillis()}"
+            try {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) c.getString(idx)?.let { if (it.isNotBlank()) name = it }
+                    }
+                }
+            } catch (_: Exception) {}
+            name = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            val dst = File(inbox, "${System.currentTimeMillis()}_$name")
+            contentResolver.openInputStream(uri)?.use { input ->
+                dst.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+            dst.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractSharedPaths(intent: Intent?): List<String> {
+        if (intent == null) return emptyList()
+        val out = ArrayList<String>()
+        val action = intent.action
+        if (action == Intent.ACTION_SEND) {
+            val uri = if (android.os.Build.VERSION.SDK_INT >= 33)
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+            if (uri != null) copyUriToInbox(uri)?.let { out.add(it) }
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            if (out.isEmpty() && !text.isNullOrBlank() && !text.startsWith("http://") && !text.startsWith("https://")) {
+                try {
+                    val inbox = File(filesDir, "shared_inbox")
+                    if (!inbox.exists()) inbox.mkdirs()
+                    val dst = File(inbox, "shared_${System.currentTimeMillis()}.txt")
+                    dst.writeText(text)
+                    out.add(dst.absolutePath)
+                } catch (_: Exception) {}
+            }
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val uris = if (android.os.Build.VERSION.SDK_INT >= 33)
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            uris?.forEach { u -> copyUriToInbox(u)?.let { out.add(it) } }
+        } else if (action == Intent.ACTION_VIEW) {
+            intent.data?.let { u -> copyUriToInbox(u)?.let { out.add(it) } }
+        }
+        return out
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -77,6 +162,21 @@ class MainActivity : AudioServiceActivity() {
                     val value = android.provider.Settings.System.getInt(
                         contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128)
                     result.success((value / 255.0).coerceIn(0.0, 1.0))
+                }
+                else -> result.notImplemented()
+            }
+        }
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL)
+        shareChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getSharedFiles" -> {
+                    val it = pendingShareIntent ?: if (!currentIntentConsumed) intent else null
+                    val paths = if (it != null && isShareIntent(it)) {
+                        currentIntentConsumed = true
+                        pendingShareIntent = null
+                        extractSharedPaths(it)
+                    } else emptyList()
+                    result.success(paths)
                 }
                 else -> result.notImplemented()
             }

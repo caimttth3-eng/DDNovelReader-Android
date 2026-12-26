@@ -17,6 +17,7 @@ import '../services/sync_engine.dart';
 import '../services/tts_cache_store.dart';
 import '../services/cache_diagnostics.dart';
 import '../services/edge_tts.dart';
+import '../services/share_intent.dart';
 import '../services/updater.dart';
 import '../widgets/book_card.dart';
 import 'about_screen.dart';
@@ -49,6 +50,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
     super.initState();
     // 加载书架 → 补齐历史书指纹 → 自动同步（顺序不能颠倒，同步依赖正确的 key）
     _bootstrap();
+    ShareIntentService.setListener(_handleSharedFiles);
     // 启动后台检查更新（失败静默，不影响启动）
     Updater.checkAuto(context);
   }
@@ -58,7 +60,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
     await _backfillKeys();
     await _autoSync();
     _startPeriodicSync();
+    await _handleSharedFiles();
     await _restoreLastBook();
+  }
+
+  bool _handlingShare = false;
+
+  /// 接收系统分享/打开方式传来的文件并导入书架。
+  Future<void> _handleSharedFiles() async {
+    if (_handlingShare) return;
+    _handlingShare = true;
+    try {
+      final paths = await ShareIntentService.takeSharedFiles();
+      if (paths.isEmpty) return;
+      final ok = await _importFilePaths(paths);
+      await _loadAll();
+      if (ok > 0 && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已导入 $ok 本书'), duration: const Duration(seconds: 3)),
+        );
+      }
+    } finally {
+      _handlingShare = false;
+    }
   }
 
   /// 与 PC 端对齐：启动同步一次 + 前台每 10 分钟一次，让删除/进度不必等手动点同步。
@@ -130,9 +154,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
     if (_syncing) return;
     final eng = SyncEngine(storage: _storage, annotations: _annotations);
     final s = await eng.settings();
-    final autoOn = (s[SyncEngine.cfgAuto] as bool?) ?? true;
-    // 定时同步只在开启自动同步时跑；删除/手动这类明确操作即使关了自动同步也要推
-    if (silent && !autoOn) return;
+    final autoOn = (s[SyncEngine.cfgAuto] as bool?) ?? false;
+    // 自动同步开关关闭时，任何自动入口（启动/定时/删除后）都不允许同步；只有用户手动点同步才执行。
+    if (!autoOn) return;
     if (!eng.configured(s)) return;
     _syncing = true;
     SyncReport report;
@@ -230,13 +254,22 @@ class _ShelfScreenState extends State<ShelfScreen> {
       allowedExtensions: ['txt', 'epub', 'pdf', 'docx'],
     );
     if (result.isEmpty) return;
-
+    final paths = <String>[];
     for (final file in result) {
-      final path = file.path;
-      if (path == null) continue;
-      final ext = path.contains('.')
-          ? path.substring(path.lastIndexOf('.'))
-          : '';
+      if (file.path != null) paths.add(file.path!);
+    }
+    await _importFilePaths(paths);
+    await _loadAll();
+  }
+
+  /// 导入给定路径的书籍文件，返回成功加入书架的数量。
+  Future<int> _importFilePaths(Iterable<String> paths) async {
+    const allowed = {'.txt', '.epub', '.pdf', '.docx'};
+    var added = 0;
+    for (final path in paths) {
+      final dot = path.lastIndexOf('.');
+      final ext = dot >= 0 ? path.substring(dot).toLowerCase() : '';
+      if (!allowed.contains(ext)) continue;
       final format = BookFormatX.fromExt(ext);
       final title = _titleFromPath(path);
       final id =
@@ -268,8 +301,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
         chapterCount: book.chapterCount,
       );
       await _storage.addBook(meta);
+      added++;
     }
-    await _loadAll();
+    return added;
   }
 
   Future<String?> _copyToPrivate(String srcPath, String bookId, BookFormat fmt) async {

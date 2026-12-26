@@ -51,33 +51,57 @@ class IoSourceHttp implements SourceHttp {
     String? body,
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    final uri = Uri.parse(url);
-    final req = await _client.openUrl(method.toUpperCase(), uri).timeout(timeout);
-    req.followRedirects = true;
-    req.maxRedirects = 5;
-    req.headers.set('user-agent', kDefaultMobileUA);
-    req.headers.set('accept', 'text/html,application/xhtml+xml,application/json,*/*');
-    req.headers.set('accept-language', 'zh-CN,zh;q=0.9');
-    headers.forEach((k, v) {
-      if (k.toLowerCase() == 'user-agent' && v.isEmpty) return;
-      req.headers.set(k, v);
-    });
-    if (body != null && method.toUpperCase() != 'GET') {
-      final hasCt = headers.keys.any((k) => k.toLowerCase() == 'content-type');
-      if (!hasCt) {
-        req.headers.set('content-type', 'application/x-www-form-urlencoded');
+    var curUrl = url;
+    var curMethod = method.toUpperCase();
+    var curBody = body;
+    for (var hop = 0;; hop++) {
+      final uri = Uri.parse(curUrl);
+      final req = await _client.openUrl(curMethod, uri).timeout(timeout);
+      // 自行处理跳转：POST 收到 301/302/303 时浏览器会改 GET，Dart 不会自动跟。
+      req.followRedirects = false;
+      req.headers.set('user-agent', kDefaultMobileUA);
+      req.headers.set('accept', 'text/html,application/xhtml+xml,application/json,*/*');
+      req.headers.set('accept-language', 'zh-CN,zh;q=0.9');
+      headers.forEach((k, v) {
+        if (k.toLowerCase() == 'user-agent' && v.isEmpty) return;
+        req.headers.set(k, v);
+      });
+      if (curBody != null && curMethod != 'GET') {
+        final hasCt = headers.keys.any((k) => k.toLowerCase() == 'content-type');
+        if (!hasCt) {
+          req.headers.set('content-type', 'application/x-www-form-urlencoded');
+        }
+        final bytes = utf8.encode(curBody);
+        req.contentLength = bytes.length;
+        req.add(bytes);
       }
-      final bytes = utf8.encode(body);
-      req.contentLength = bytes.length;
-      req.add(bytes);
+      final resp = await req.close().timeout(timeout);
+      final status = resp.statusCode;
+      final location = resp.headers.value('location');
+      if ((status == 301 ||
+              status == 302 ||
+              status == 303 ||
+              status == 307 ||
+              status == 308) &&
+          location != null &&
+          location.isNotEmpty &&
+          hop < 5) {
+        await resp.drain<void>().timeout(timeout);
+        curUrl = uri.resolve(location).toString();
+        if (status == 303 ||
+            ((status == 301 || status == 302) &&
+                curMethod != 'GET' &&
+                curMethod != 'HEAD')) {
+          curMethod = 'GET';
+          curBody = null;
+        }
+        continue;
+      }
+      final builder = BytesBuilder(copy: false);
+      await resp.listen(builder.add).asFuture<void>().timeout(timeout);
+      final text = decodeTextBytes(builder.takeBytes());
+      return SourceResponse(status, text, curUrl);
     }
-    final resp = await req.close().timeout(timeout);
-    final builder = BytesBuilder(copy: false);
-    await resp.listen(builder.add).asFuture<void>().timeout(timeout);
-    final text = decodeTextBytes(builder.takeBytes());
-    return SourceResponse(resp.statusCode, text, resp.redirects.isNotEmpty
-        ? uri.resolve(resp.redirects.last.location.toString()).toString()
-        : url);
   }
 
   void close() => _client.close(force: true);
@@ -112,13 +136,7 @@ class BookSourceEngine {
   }
 
   _SearchRequest _buildSearchRequest(BookSource source, String key, int page) {
-    var raw = source.searchUrl.trim();
-    // searchUrl 可能多行（多个变体），取第一行非空
-    final firstLine = raw
-        .split('\n')
-        .map((e) => e.trim())
-        .firstWhere((e) => e.isNotEmpty, orElse: () => '');
-    raw = firstLine;
+    final raw = source.searchUrl.trim();
     if (raw.isEmpty) {
       return _SearchRequest('', 'GET', null, source.header, false);
     }

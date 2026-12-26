@@ -52,7 +52,7 @@ void main() {
     expect(s[SyncEngine.cfgUser], 'demo');
     expect(s[SyncEngine.cfgPass], 'secret');
     expect(s[SyncEngine.cfgDir], 'DD/Books');
-    expect(s[SyncEngine.cfgAuto], true);
+    expect(s[SyncEngine.cfgAuto], false);
     expect(s[SyncEngine.cfgVerifyTls], true);
   });
 

@@ -7,6 +7,7 @@ import 'package:duoduo_langdu/models/book_source.dart';
 import 'package:duoduo_langdu/services/book_source_engine.dart';
 import 'package:duoduo_langdu/services/legado_rule.dart';
 import 'package:duoduo_langdu/services/chapterizer.dart';
+import 'package:duoduo_langdu/services/default_book_sources.dart';
 
 class FakeHttp implements SourceHttp {
   FakeHttp(this.pages);
@@ -243,6 +244,39 @@ void main() {
       final res = await engine.search(src, '斗破');
       expect(res.length, 1);
       expect(fake.requested.first, startsWith('POST https://fake.com/search'));
+    });
+
+    test('多行 searchUrl 的 POST 选项 JSON 完整解析', () async {
+      final fake = FakeHttp({
+        'POST:https://fake.com/search.php:searchkey=%E6%96%97%E7%A0%B4':
+            '<div class="book-list"><div class="item"><a href="/book/1">斗破测试</a><span class="author">天蚕</span></div></div>',
+      });
+      final src = BookSource.fromJson({
+        'bookSourceName': '多行POST源',
+        'bookSourceUrl': 'https://fake.com',
+        'searchUrl':
+            'https://fake.com/search.php,{\n"charset":"utf-8",\n"method":"POST",\n"body":"searchkey={{key}}"\n}',
+        'ruleSearch': {
+          'bookList': 'class.book-list@class.item',
+          'name': 'tag.a@text',
+          'author': 'class.author@text',
+          'bookUrl': 'tag.a@href',
+        },
+      }, 1)!;
+      final engine = BookSourceEngine(http: fake);
+      final res = await engine.search(src, '斗破');
+      expect(res.length, 1);
+      expect(fake.requested.first,
+          'POST https://fake.com/search.php searchkey=%E6%96%97%E7%A0%B4');
+    });
+
+    test('内置书源 JSON 可解析且全部可用', () {
+      final list = BookSource.parseList(defaultBookSourcesJson, startId: 1);
+      expect(list.length, 9);
+      expect(list.map((s) => s.name).toSet().length, 9);
+      expect(list.every((s) => s.supported), isTrue,
+          reason: '${list.where((s) => !s.supported).map((s) => '${s.name}:${s.unsupportedReason}').toList()}');
+      expect(list.every((s) => s.enabled && s.group == '内置'), isTrue);
     });
 
     test('章节乱序失败仍保留顺序；全部失败抛错', () async {

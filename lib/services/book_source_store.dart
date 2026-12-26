@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/book_source.dart';
+import 'default_book_sources.dart';
 
 class BookSourceStore {
   BookSourceStore._();
@@ -60,11 +61,36 @@ class BookSourceStore {
       } catch (_) {
         _sources = [];
       }
+      await _seedBuiltins();
       _loaded = true;
     }();
     await _loading;
     _loading = null;
     return sources;
+  }
+
+  /// 首次启动播种内置书源；只执行一次，用户删除后不会回填。
+  Future<void> _seedBuiltins() async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final marker = File('${dir.path}/book_sources_builtin_v1.seeded');
+      if (await marker.exists()) return;
+      final parsed = BookSource.parseList(defaultBookSourcesJson, startId: 1);
+      final existing = _sources.map((s) => '${s.name}|${s.url}').toSet();
+      var id = _nextId;
+      var added = 0;
+      for (final s in parsed) {
+        if (!existing.add('${s.name}|${s.url}')) continue;
+        s.id = id++;
+        s.enabled = true;
+        _sources.add(s);
+        added++;
+      }
+      if (added > 0) await save();
+      try {
+        await marker.writeAsString('1');
+      } catch (_) {}
+    } catch (_) {}
   }
 
   Future<void> save() async {
