@@ -6,12 +6,13 @@ library;
 
 class VersionInfo {
   static const String appName = '多多朗读';
-  static const String version = '1.4.3';
-  static const String build = '26';
+  static const String version = '1.4.4';
+  static const String build = '27';
   static const String platform = 'Android';
 
   /// 更新记录，新版本在最上面。
   static const List<String> changelog = [
+    'v1.4.4：书源抓书支持最小化，点「最小化」后继续在后台抓，回到书架顶部能看到进度条也能取消；iOS 支持从「文件」App 或文件管理器把 txt / epub / pdf / docx 分享给多多朗读直接导入书架。',
     'v1.4.3：内置 9 个可用书源，装好就能在「书源搜索」里直接搜书、抓整本，不用再手动导入；支持从文件管理器把 txt / epub / pdf / docx 分享到多多朗读直接导入书架；自动同步开关关闭后，打开软件、定时检查、删书都不会再在后台同步。',
     'v1.4.2：修复打开或导入大书时卡死、反复弹「无响应」的问题。整本书的解码、分章与切句改到后台执行，加载期间界面保持可操作。',
     'v1.4.1：新增「问 AI」。阅读时长按句子，或在阅读菜单点「问 AI」，把选中句子或当前章节连同理好的提问交给系统分享面板，选豆包、Kimi 等 AI 应用接着问，不用配置 Key。',

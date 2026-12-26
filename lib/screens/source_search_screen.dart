@@ -10,6 +10,7 @@ import '../models/book.dart';
 import '../models/book_source.dart';
 import '../models/progress.dart';
 import '../services/app_storage.dart';
+import '../services/source_download_manager.dart';
 import '../services/book_parser.dart';
 import '../services/book_source_engine.dart';
 import '../services/book_source_store.dart';
@@ -147,51 +148,69 @@ class _SourceSearchScreenState extends State<SourceSearchScreen> {
 
   Future<void> _downloadAndAdd(
       SourceSearchResult res, BookSource source, SourceBookInfo info) async {
-    final cancel = ValueNotifier<bool>(false);
-    final progress = ValueNotifier<String>(T('sourceFetchingToc'));
+    final title = info.name.isNotEmpty ? info.name : res.name;
+    final mgr = SourceDownloadManager.instance;
+    mgr.begin(title, T('sourceFetchingToc'));
+    final progress = mgr.progress;
     BuildContext? dialogCtx;
+    var closed = false;
+    void minimizeDialog() {
+      if (closed) return;
+      closed = true;
+      final c = dialogCtx;
+      if (c != null && c.mounted) Navigator.of(c).pop();
+    }
     final dialogFuture = showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
         dialogCtx = ctx;
-        return AlertDialog(
-          backgroundColor: _bg,
-          content: ValueListenableBuilder<String>(
-            valueListenable: progress,
-            builder: (_, v, __) => Row(
-              children: [
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(v,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, color: _ink)),
-                ),
-              ],
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) minimizeDialog();
+          },
+          child: AlertDialog(
+            backgroundColor: _bg,
+            title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            content: ValueListenableBuilder<String>(
+              valueListenable: progress,
+              builder: (_, v, __) => Row(
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(v,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, color: _ink)),
+                  ),
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: minimizeDialog,
+                child: const Text('最小化'),
+              ),
+              TextButton(
+                onPressed: mgr.requestCancel,
+                child: Text(T('cancel')),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => cancel.value = true,
-              child: Text(T('cancel')),
-            ),
-          ],
         );
       },
     );
-
-    var closed = false;
+    var closed2 = false;
     void closeDialog() {
-      if (closed) return;
-      closed = true;
-      final c = dialogCtx;
-      if (c != null && c.mounted) Navigator.of(c).pop();
+      if (closed2) return;
+      closed2 = true;
+      minimizeDialog();
     }
 
     String? err;
@@ -204,9 +223,8 @@ class _SourceSearchScreenState extends State<SourceSearchScreen> {
           progress.value = T('sourceFetchProgress',
               {'done': done, 'total': total, 'name': name});
         },
-        isCancelled: () => cancel.value,
+        isCancelled: () => mgr.isCancelled,
       );
-      final title = info.name.isNotEmpty ? info.name : res.name;
       final id = '${DateTime.now().microsecondsSinceEpoch}_${title.hashCode}';
       final dir = await getApplicationDocumentsDirectory();
       final bookDir = Directory('${dir.path}/books');
@@ -236,6 +254,7 @@ class _SourceSearchScreenState extends State<SourceSearchScreen> {
     } catch (e) {
       err = e.toString().contains('已取消') ? T('sourceCancelled') : T('sourceAddFailed', {'err': _shortErr(e)});
     }
+    mgr.end();
     closeDialog();
     await dialogFuture;
     if (!mounted) return;

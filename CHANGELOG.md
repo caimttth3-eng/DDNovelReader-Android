@@ -2,6 +2,12 @@
 
 > 本文件按版本列出**移动端（安卓 + iOS 同一套 Flutter 代码）**的用户可见变化，最新在前；安装步骤与资产名见 [Releases](https://github.com/caimttth3-eng/DDNovelReader-Android/releases)。
 
+## [1.4.4] - 2026-12-26
+
+### 新增
+- 书源整本抓取弹窗新增「最小化」：抓取转后台继续，书架顶部显示进度并可取消
+- iOS 支持从「文件」App / 文件管理器打开或分享 txt、epub、pdf、docx 给多多朗读，自动导入书架
+
 ## [1.4.3] - 2026-12-26
 
 ### 新增

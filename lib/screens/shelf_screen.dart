@@ -18,6 +18,7 @@ import '../services/tts_cache_store.dart';
 import '../services/cache_diagnostics.dart';
 import '../services/edge_tts.dart';
 import '../services/share_intent.dart';
+import '../services/source_download_manager.dart';
 import '../services/updater.dart';
 import '../widgets/book_card.dart';
 import 'about_screen.dart';
@@ -329,6 +330,55 @@ class _ShelfScreenState extends State<ShelfScreen> {
     return dot > 0 ? name.substring(0, dot) : name;
   }
 
+  Widget _buildDownloadBanner() {
+    final mgr = SourceDownloadManager.instance;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: const Color(0xFFF3E6CF),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF5D3A1A)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ValueListenableBuilder<String>(
+                  valueListenable: mgr.title,
+                  builder: (_, t, __) => Text(
+                    '正在抓取：$t',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF5D3A1A)),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                ValueListenableBuilder<String>(
+                  valueListenable: mgr.progress,
+                  builder: (_, p, __) => Text(
+                    p,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF5D3A1A)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: mgr.requestCancel,
+            child: Text(T('cancel')),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -338,6 +388,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
           children: [
             _buildTopBar(context),
             const Divider(height: 1, thickness: 1, color: Color(0xFFB5A58A)),
+            ValueListenableBuilder<bool>(
+              valueListenable: SourceDownloadManager.instance.active,
+              builder: (_, active, __) =>
+                  active ? _buildDownloadBanner() : const SizedBox.shrink(),
+            ),
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
